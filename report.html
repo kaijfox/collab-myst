@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wdiff + MyST + agent edits for Obsidian — build report</title>
+<style>
+  :root { --bg:#fff; --fg:#1d2126; --mut:#5d6672; --line:#dfe3e8; --card:#f6f8fa; --acc:#1f6feb; --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e; --add:rgba(26,127,55,.16); --del:#cf222e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171a; --fg:#e6e9ec; --mut:#9aa4af; --line:#2b3138; --card:#1b1f23; --acc:#6ea8fe; --ok:#56d364; --warn:#e3b341; --bad:#ff7b72; --add:rgba(86,211,100,.18); --del:#ff7b72; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:880px; margin:0 auto; padding:24px 16px 80px; }
+  h1 { font-size:1.8rem; margin:.2em 0; } h2 { font-size:1.35rem; margin:2.2em 0 .5em; border-bottom:1px solid var(--line); padding-bottom:.25em; } h3 { font-size:1.05rem; margin:1.6em 0 .4em; }
+  p, li { max-width:75ch; } a { color:var(--acc); }
+  code, pre { font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; } code { background:var(--card); padding:.1em .35em; border-radius:4px; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:10px 12px; overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; margin:.6em 0; font-size:.93rem; } th, td { border:1px solid var(--line); padding:6px 9px; text-align:left; vertical-align:top; } th { background:var(--card); }
+  .tablewrap { overflow-x:auto; }
+  .pill { display:inline-block; font-size:.78rem; font-weight:600; padding:1px 8px; border-radius:99px; border:1px solid currentColor; white-space:nowrap; }
+  .hi { color:var(--ok); } .med { color:var(--warn); } .lo { color:var(--bad); }
+  .box { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--acc); border-radius:6px; padding:10px 14px; margin:1em 0; }
+  .box.warn { border-left-color:var(--warn); } .box.bad { border-left-color:var(--bad); }
+  .ba { display:grid; grid-template-columns:1fr 1fr; gap:10px; } @media (max-width:640px){ .ba { grid-template-columns:1fr; } }
+  .ba div { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:8px 12px; } .ba small { color:var(--mut); display:block; margin-bottom:2px; }
+  ins { background:var(--add); text-decoration:underline; } del { color:var(--del); }
+  .mut { color:var(--mut); } ol li, ul li { margin:.25em 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>wdiff + MyST + agent edits for Obsidian</h1>
+<p class="mut">Build report · Obsidian 1.15.0 · built and tested headlessly (Node + jsdom), then tried in Obsidian and refined from what showed up there; the agent-edit layer (§5) is built and tested headlessly only — §8 says which is which.</p>
+
+<div class="box">
+<strong>TL;DR.</strong> Two plugins — <code>wdiff-markup</code> and <code>myst-live-preview</code> — each bundled to <code>main.js</code> + <code>manifest.json</code> + <code>styles.css</code> and installed into <code>test-vault</code> by <code>npm run build</code>, plus an MCP server (<code>wdiff-mcp</code>, one bundled file) that lets an AI agent edit notes under the same rules as suggest mode. 230 passing tests. The “Check first” question changed the design: <strong>Obsidian’s editor is not Lezer — it is a CM5 HyperMD mode run through CM6’s <code>StreamLanguage</code></strong> (read from the app bundle), so instead of wrapping a Lezer <code>Parser</code> I wrap the <em>stream parser</em>: the Markdown mode never sees deleted text or markers, and Obsidian’s own Live Preview renders the result. Both plugins have a setting that turns that patch off, and a command that saves a rendering problem (selected text + diagnostics + your comment) to a JSON file for later. <strong>Agent edits</strong> are one pure function (anchored search/replace → suggestion markup) with two applicators: the plugin applies it to an <em>open</em> note as a single editor transaction (so it cannot interleave with typing), and the MCP applies it to the <em>file</em> otherwise (lock + hash re-check + atomic rename); the MCP asks the plugin first, and refuses rather than writes if Obsidian is running but silent.
+</div>
+
+<h2>1. How to test</h2>
+<h3>Install</h3>
+<pre>cd /Users/kaifox/projects/obsidian/collab/myst
+npm run build                     # bundles both plugins into test-vault/.obsidian/plugins/{wdiff-markup,myst-live-preview}/
+npm run dev -w packages/wdiff     # optional: watch + reinstall on every change (same for packages/myst)
+# Obsidian → open folder test-vault/ as a vault → Settings → Community plugins → turn off Restricted mode → enable both → reload (Cmd-R)
+
+# agent edits (also built by npm run build → packages/mcp/dist/wdiff-mcp.cjs); nothing is registered for you:
+claude mcp add wdiff -- node $PWD/packages/mcp/dist/wdiff-mcp.cjs --vault $PWD/test-vault
+# then, in Claude Code: "in wdiff/01-basic.md change 'jumps' to 'leaps'" — the change shows up as a suggestion
+# (open the note in Obsidian to see it land live; close it to see the file edited instead)</pre>
+<p class="mut"><code>NO_INSTALL=1 npm run build</code> builds without touching any vault. Vaults that receive builds are listed in <code>scripts/vaults.mjs</code> (<code>test-vault</code> and <code>~/Documents/logseq-obsidian</code>); the shared build is <code>scripts/build-plugin.mjs</code>. Every note in <code>test-vault/</code> starts with an <strong>EXPECT:</strong> line.</p>
+
+<h3>Commands &amp; settings</h3>
+<p><strong>wdiff:</strong> Toggle suggest mode (status bar “✎ Suggesting”) · Accept/Reject change at cursor or selection · Accept/Reject all · Toggle raw markup view · Debug dump · <strong>Report rendering problem</strong>. Settings: deletions hidden / struck through; “Render Markdown as if changes were applied” (parser patch; reload to apply).<br>
+<strong>wdiff setting:</strong> “Agent API (for the wdiff MCP server)” — default on; listens on 127.0.0.1 only. <strong>MCP tools:</strong> <code>read_note</code>, <code>edit_note</code> (anchored <code>old</code>→<code>new</code>, all-or-nothing), <code>create_note</code>; setup, routing and limits in <code>packages/mcp/README.md</code>.<br>
+<strong>MyST:</strong> Debug dump · <strong>Report rendering problem</strong>. Settings: Directives / Roles / Targets / Math labels / Comments / LaTeX environments / Citations / Cross-references / Attributes / Figures toggles; “Bibliography files”; “Render directive bodies as Markdown” (parser patch).</p>
+
+<h3>Reporting something that looks wrong</h3>
+<p>Select the text, run <strong>Report rendering problem</strong> in either plugin, say what you expected. One JSON per report lands in <code>~/Library/Application Support/obsidian/plugin-issue-reports/</code>: plugin + version, note path, the selection, ±3 lines, syntax nodes, active decorations, parsed constructs/targets, settings, parser status, fallbacks, your comment. Use <strong>Debug dump</strong> when you just want the same JSON on the clipboard.</p>
+
+<h3>Where to look if something fails</h3>
+<div class="tablewrap"><table><tr><th>Symptom</th><th>Look at</th></tr>
+<tr><td>wdiff: nothing hidden/tinted</td><td>Plugin enabled? Console errors. <code>packages/wdiff/src/cm/field.ts</code>; dump → <code>groups</code> empty means the lexer saw nothing.</td></tr>
+<tr><td>wdiff: Markdown still affected by deleted text, headings in additions not rendering</td><td>Dump → <code>parser.hooked</code> / <code>[wdiff] FALLBACK</code> in the console. <code>packages/shared/src/{parser-hook,stream-filter}.ts</code></td></tr>
+<tr><td>wdiff: cursor jumps / odd reveal</td><td><code>shouldReveal()</code> in <code>cm/field.ts</code> (decision D7)</td></tr>
+<tr><td>wdiff: suggest mode records something odd</td><td><code>core/suggest.ts</code> (pure; add a failing case to <code>test/core.test.ts</code>)</td></tr>
+<tr><td>MyST: box/caption/figure layout wrong</td><td><code>packages/myst/styles.css</code> (specificity against Obsidian’s code-block styling) and <code>cm/field.ts</code></td></tr>
+<tr><td>MyST: reference/citation/number wrong</td><td><code>core/index.ts</code> (targets, numbering), <code>core/citations.ts</code>, <code>obsidian/bib-provider.ts</code>; dump → <code>targets</code>, <code>bibliographyFiles</code></td></tr>
+<tr><td>agent edit: wrong text marked, anchor errors</td><td><code>packages/wdiff/src/core/agent-edit.ts</code> (pure; add a failing case to <code>test/agent-edit.test.ts</code>). <code>read_note</code> shows exactly the text anchors are matched against.</td></tr>
+<tr><td>agent edit: went to the file although the note is open (or the reverse)</td><td>Is the plugin's Agent API on and the endpoint file present (<code>$TMPDIR/wdiff-markup/*.json</code>)? Routing is <code>packages/mcp/src/notes.ts</code>; the plugin answers “not-open” for background tabs Obsidian hasn't loaded.</td></tr>
+<tr><td>agent edit: “plugin did not answer”</td><td>Obsidian is running but busy/blocked; nothing was written. Console: <code>[wdiff] agent API</code>.</td></tr>
+<tr><td>Editor misbehaves after enabling</td><td>Turn off the parser-patch setting of that plugin and reload</td></tr></table></div>
+
+<h2>2. Check first — what parser does Obsidian use? <span class="pill hi">verified by reading the bundle</span></h2>
+<p>I extracted <code>obsidian-1.15.0.asar</code> and read <code>app.js</code>:</p>
+<pre>qLe = um.define(CodeMirror.getMode({}, {name:"hypermd"}))                       // main editor (front matter on)
+ULe = um.define(CodeMirror.getMode({}, {name:"hypermd", front_matter:false, table:false, ...}))  // table cells
+GLe = um.define(CodeMirror.getMode({}, {name:"hypermd", front_matter:false}))   // notes without front matter
+class um extends Language  /* = StreamLanguage */ { ... parseLine(){ ... n.token(l, this.state) ... n.blankLine(...) } }</pre>
+<ul>
+<li><strong>“Wrap the Lezer Parser” — failed.</strong> No <code>@lezer/markdown</code> in the bundle; the tree is made of the stream parser’s token names.</li>
+<li><strong>“Swap the language” — not pursued:</strong> three language instances, chosen by Obsidian per editor.</li>
+<li><strong>What works:</strong> the parser reads <code>streamParser.token / blankLine / startState / copyState</code> from the language object on every call, so wrapping those four methods in place is “feed the Markdown parser a filtered input”. The wrapper gives the HyperMD mode a filtered copy of each line and maps its tokens back to source positions; Live Preview renders the tree natively.</li>
+<li><strong>Version traps:</strong> Obsidian’s patched <code>StreamLanguage</code> keeps arbitrary token names; its <code>StringStream</code> has a different constructor and a <code>lookAhead</code>, so the filter clones the outer stream.</li>
+<li><strong>Live Preview works per node:</strong> it hides/reveals formatting node by node and decides “cursor is in this span” from node ranges (read in the bundle). That is why the token mapping rules in §3 matter — see “Hidden runs” below.</li>
+<li><strong>MyST:</strong> a Lezer MyST grammar cannot plug in either; scanner + decorations + the same line filter instead.</li>
+</ul>
+
+<h2>3. Part I — wdiff</h2>
+<h3>What works</h3>
+<div class="tablewrap"><table>
+<tr><th>Experience</th><th>Evidence</th></tr>
+<tr><td>Read/type in the current version; markers invisible</td><td>decoration tests; multi-line deletions hidden (StateField); atomic ranges</td></tr>
+<tr><td>Changes visible without shouting</td><td>additions: tint + underline mark. Indentation at a line start inside an addition is not tinted. No whole-line styling (it clashed with headings and lists)</td></tr>
+<tr><td>Markdown still renders</td><td>stream-filter tests against a mock HyperMD-like mode driven like <code>parseLine</code>: a deleted <code>**</code> cannot open bold; <code>{++# Title++}</code> gives a real header token with the exact text <code>"# "</code>; list bullets likewise; added fence openers work</td></tr>
+<tr><td>Markup never lost by accident</td><td>suggest OFF: Backspace/Delete over hidden deletions hit the neighbouring visible char; cuts of pure hidden text refused. Suggest ON: property tests</td></tr>
+<tr><td>Reachable and predictable</td><td>reveal on touch; “Toggle raw markup view”; edits inside a revealed group are literal</td></tr>
+<tr><td>Suggest mode like tracked changes</td><td>real transactions: typing grows one addition; replace selection → del+add; backspace wraps in del; one undo step per edit; programmatic edits untouched; pasted markers flattened</td></tr>
+<tr><td>Accept / reject</td><td>accept-all = current projection; reject-all = base projection</td></tr>
+<tr><td>Reading view, tables, callouts</td><td>a Markdown post-processor strips markers from rendered HTML (these places are drawn by Obsidian’s reading renderer, not the editor): additions tinted, deletions removed or struck through; groups may span inline elements</td></tr>
+</table></div>
+
+<h3>Hidden runs adopt their neighbour’s style</h3>
+<p>The first Obsidian test showed inline code (<code>`{++x++}`</code>) with backticks shown/hidden wrongly depending on cursor side. Cause: hidden runs were emitted as their own <code>wdiff-hidden</code> tokens, cutting one code span into several tree nodes that Live Preview then treated independently. One rule fixed it: a hidden run next to visible text never forms its own node — inside a token it is covered by that token, after a token it continues its style. A hidden run at the very start of a line stays its own token, because merging it changed the first token’s text (<code>{++- </code> instead of <code>- </code>) and Live Preview then drew list bullets as dashes. Remaining, faithful oddity: <code>`{--y--}`</code> leaves a double backtick in the accepted text, which the CM5 rules treat as an unclosed opener.</p>
+
+<h3>Before / after</h3>
+<div class="ba"><div><small>source</small><code>The {--slow--}{++quick++} {--brown--} fox</code></div><div><small>Live Preview (cursor elsewhere)</small>The <ins>quick</ins>  fox</div></div>
+<div class="ba" style="margin-top:8px"><div><small>suggest mode: select “brown”, type “red”</small><code>the brown fox</code> → <code>the {--brown--}{++red++} fox</code></div><div><small>what you see</small>the <ins>red</ins> fox (markup stays hidden)</div></div>
+<div class="ba" style="margin-top:8px"><div><small>source</small><code>foo {--**--}bar baz</code></div><div><small>Obsidian’s Markdown sees</small>foo bar baz — not bold. Without the patch the hidden <code>**</code> would open bold.</div></div>
+
+<h3>Property tests</h3>
+<p>600 random edit sequences × up to 12 edits on arbitrary text, 600 on arbitrary pre-existing markup, 1500 random markup-coordinate edits. After every edit: base projection unchanged · current projection equals naive editing · serialise→lex round-trip · normalisation idempotent. All pass. <span class="mut">Not done:</span> the incremental-vs-canonical <code>@codemirror/merge</code> diff invariant (the verifier already refuses any edit that would lose base text).</p>
+
+<h3>Edge-case decisions</h3>
+<div class="tablewrap"><table>
+<tr><th>Case</th><th>Behaviour</th></tr>
+<tr><td>Deletion straddling bold delimiters</td><td>Markdown mode never sees the deleted <code>**</code>; a surviving partner renders literally</td></tr>
+<tr><td>Added opening fence, no closer</td><td>Fence opens and swallows the rest — what the accepted document would do <span class="pill med">judgement call</span></td></tr>
+<tr><td>Multi-line deletion</td><td>Hidden across breaks; inner mode skips fully hidden lines</td></tr>
+<tr><td>Adjacent markers</td><td>One edit group (reveal/accept/reject as a unit); a substitution shows both halves when touched</td></tr>
+<tr><td>Nested markers</td><td>Not supported: first closer wins</td></tr>
+<tr><td>Delimiters in code spans</td><td>Interpreted as markup (context-free lexer so suggest mode round-trips); literal <code>{++</code> in code can’t be shown <span class="pill med">known cost</span></td></tr>
+<tr><td>Unclosed opener / stray closer</td><td>Literal text</td></tr></table></div>
+
+<h3>Where it falls short</h3>
+<ul>
+<li>Performance on very large notes is unmeasured: every keystroke in a note with markup re-lexes the document (O(n), early exit without markers); suggest mode also serialises it.</li>
+<li>Entering a deletion by arrow keys reveals it; one dead keypress at hidden edges (CM atomic-range behaviour).</li>
+<li>A deleted line break doesn’t join lines for the Markdown mode — affects setext headings/tables across the join only.</li>
+<li>In Reading view the Markdown parse is Obsidian’s own, so a deleted <code>**</code> there still affects bold.</li>
+<li>No substitution/comment/highlight forms (by request), no multi-author layering, no word-level “simplify changes”.</li>
+</ul>
+
+<h2>4. Part II — MyST live preview</h2>
+<h3>Prior art &amp; decision</h3>
+<ul>
+<li><a href="https://community.obsidian.md/plugins/myst-reader">MyST Reader</a> (community plugin) renders directives as widgets with an Edit button — a different design; I did not reuse code.</li>
+<li>No standalone Lezer / tree-sitter MyST grammar exists, and none would plug into a stream-language editor.</li>
+<li><a href="https://mystmd.org/guide/syntax-overview">mystmd</a> / <a href="https://myst-parser.readthedocs.io/en/latest/syntax/roles-and-directives.html">myst-parser</a> are full compilers. Not needed: <strong>no live compilation</strong>; a small scanner (<code>core/scan.ts</code>) plus a light per-note target index (<code>core/index.ts</code>) is enough to render.</li>
+</ul>
+
+<h3>Coverage (checked against the myst-parser docs: typography, admonitions, images/figures, tables, code, cross-referencing, math, roles-and-directives, optional extensions)</h3>
+<p>Full table: <code>docs/myst-coverage.md</code>. Summary:</p>
+<ul>
+<li><strong>Directives:</strong> backtick/colon/tilde fences, nesting by fence length, options (single and multi-line values, <code>---</code> YAML form), short-hand content on no-argument admonitions, <code>:class: tip</code> colouring, <code>versionadded/changed/deprecated</code>, bare <code>:::class</code> containers, <code>:name:</code> anchors. Markdown-bodied directives are parsed as Markdown (parser filter); raw ones (<code>code-block</code>, <code>math</code>, …) stay code.</li>
+<li><strong>Roles:</strong> styled; <code>{ref}`text &lt;target&gt;`</code> shows only the text; <code>{math}</code> typeset through Obsidian’s renderer.</li>
+<li><strong>Cross-references:</strong> <code>{ref}</code>, <code>{numref}</code> (<code>%s</code>), <code>{eq}</code>, <code>[](#label)</code> resolve to caption / heading / number from <code>(label)=</code>, <code>:name:</code>, <code>{#id}</code>, math labels and GitHub-style heading slugs; other notes via a cached per-file scan; unresolved ones show red and wavy; Cmd/Ctrl-click jumps. In the editor only.</li>
+<li><strong>Numbering</strong> (per note, in document order, Sphinx naming): <em>Fig. N</em>, <em>Table N</em>, <em>Listing N</em>, equations <em>(N)</em> — for labelled <code>$$</code>, labelled <code>{math}</code> and every non-starred amsmath environment (matrices included, as myst-parser’s renderer does). <code>{eq}</code> and <code>{numref}</code> of an equation read the same; <code>{ref}</code> gives the caption (the Sphinx rule).</li>
+<li><strong>Math:</strong> labelled <code>$$</code> blocks, <code>{math}</code> directives and bare <code>\begin{align}</code>-style environments share one widget: centred display math, number at the right, blank-line-separated equations typeset separately, <code>&amp;</code>/<code>\\</code> outside an environment wrapped in <code>aligned</code>; cursor inside shows source.</li>
+<li><strong>Figures and tables:</strong> <code>{figure}</code>/<code>{image}</code> show the image (<code>:width:</code>, <code>:height:</code>, <code>:scale:</code>, <code>:align:</code>) with a centred “Fig. N: caption” below it, no box; <code>{table}</code> puts the same style of caption above Obsidian’s own table widget. Fence/option lines are hidden unless the cursor is inside.</li>
+<li><strong>Attributes:</strong> <code>{.class #id k=v}</code> lines and spans: braces hidden, classes become <code>myst-attr-&lt;class&gt;</code> (style with a CSS snippet), <code>#id</code> is a reference target.</li>
+<li><strong>Comments</strong> (<code>%</code>) dimmed; <strong>amsmath</strong> environments typeset.</li>
+<li><strong>Left to Obsidian:</strong> strikethrough, task lists, GitHub alerts (<code>&gt; [!NOTE]</code>), footnotes, <code>$…$</code>/<code>$$…$$</code>, plain tables, wikilinks and block links (checked: nothing here interferes with them).</li>
+<li><strong>Not done:</strong> substitutions (by request), <code>dropdown</code> collapse, <code>list-table</code>/<code>csv-table</code> rendering, <code>figure-md</code> figure styling, <code>{math}</code>-role numbering, <code>project:</code>/<code>inv:</code> links, <code>^block-id</code> and wikilink headings as <code>{ref}</code> targets, reading view.</li>
+</ul>
+
+<h3>Citations — syntax and data are separate</h3>
+<p>Syntax (<code>@key</code>, <code>[@a; @b]</code>, <code>[see @a, p. 2]</code>, <code>[-@a]</code>, <code>{cite}</code>, <code>{cite:t}</code>, <code>{cite:p}</code> with prefix/suffix) is parsed by <code>core/citations.ts</code>, which knows nothing about where data comes from. Data comes through a <code>CitationRegistry</code>: a provider is <code>{id, get(key)}</code>, answering synchronously from its own cache and signalling changes. <strong>Without data a citation shows its citekey.</strong> The built-in provider follows MyST’s own convention: <code>bibliography:</code> frontmatter (any note) plus a setting, reading <code>.bib</code> (BibTeX) or CSL-JSON — what every reference manager exports (e.g. Zotero via Better BibTeX auto-export). Anything else — live Zotero, a Citations plugin, DOI fetching — is another plugin calling <code>app.plugins.plugins["myst-live-preview"].api.registerCitationProvider(p)</code>; no reference-manager code lives here. With data, citations render author-year (“Cockett et al. (2015)”, “(Cockett et al., 2015; Heagy et al., 2017)”) — a small approximation, not a citation style engine. Not done: DOI citations, a reference list at the end of the note.</p>
+
+<div class="ba"><div><small>source</small><code>```{figure} pic.png<br>:name: fig-one<br>:width: 50%<br>First caption.<br>```</code></div><div><small>Live Preview</small>the image at half width, centred, with “<strong>Fig. 1:</strong> First caption.” beneath; the three option lines hidden until the cursor enters.</div></div>
+
+<h2>5. Part III — agent edits (MCP)</h2>
+<p>Goal: a Claude Code agent edits notes and its changes arrive as <code>{--old--}{++new++}</code>, exactly as if typed in suggest mode, without ever racing the user's typing or losing text. Design came from a discussion of three options (idle-time check, Obsidian URL, plugin endpoint); the idle check was rejected because unsaved keystrokes are invisible on disk.</p>
+<h3>Shape</h3>
+<pre>agent ── read_note / edit_note / create_note (MCP, stdio)
+            │ ask the plugin first (loopback HTTP + bearer token)
+ ┌──────────┼────────────────────┬──────────────────────┐
+ no plugin   "not-open"           answered               no answer / garbled
+ └────┬─────┘                       │                      │
+ edit the FILE (same pure fn)     ONE editor transaction   refuse — never touch the file
+ lock · hash re-check · rename    (one undo, caret mapped)  (could be a dirty buffer)</pre>
+<ul>
+<li><strong>One pure function</strong> (<code>core/agent-edit.ts</code>): <code>old</code> must match exactly once in the <em>current</em> text (the same text <code>read_note</code> returns; deleted text can't be matched), the replacement is shrunk to the differing words, then run through the very <code>suggestEdit</code> pipeline typing uses, including its post-hoc verification. A stale anchor fails loudly instead of editing the wrong place.</li>
+<li><strong>Two applicators, no third.</strong> Open note → plugin transaction (<code>wdiffBypass</code>, CodeMirror serialises it with keystrokes). Not open / Obsidian closed → the MCP edits the file itself, so document state never splits across a queue and the MCP stays independent of the plugin.</li>
+<li><strong>Direct write safety:</strong> per-file lockfile (concurrent agents queue), read → compute → re-check content hash → temp file + fsync + atomic rename, recompute up to 4× if something else wrote meanwhile, CRLF preserved, path confined to <code>.md</code> notes in the vault (no <code>..</code>, symlink escape or <code>.obsidian</code>).</li>
+<li><strong>Plugin endpoint:</strong> 127.0.0.1, random port, bearer token in a 0600 file under the OS temp dir (trusted by the MCP only if owned by the same user and naming the same vault), browser <code>Origin</code> requests refused, setting to turn it off.</li>
+</ul>
+<div class="ba"><div><small>agent calls edit_note</small><code>old: "quick brown"  new: "slow red"</code><br><span class="mut">note: The quick brown fox</span></div><div><small>note afterwards (Live Preview shows)</small><code>The {--quick brown--}{++slow red++} fox</code><br>The <ins>slow red</ins> fox — Undo reverts it in one step</div></div>
+<h3>Where it falls short</h3>
+<ul>
+<li>Switching the Agent API off (or disabling the plugin) <em>while Obsidian runs</em> makes the MCP blind to open notes; it then writes files directly. The setting says so.</li>
+<li>A timed-out <code>edit_note</code> may still be applied late; the error says so. Anchors make a blind retry fail rather than duplicate.</li>
+<li>No author metadata in the markup, so “accept all agent changes” isn't possible; edits are only distinguishable by their undo event name.</li>
+<li>Claude Code's own Edit/Write must be denied on the vault by a permission rule to keep it on this path (snippet in the MCP README — syntax not re-verified against current docs); shell commands bypass it.</li>
+</ul>
+
+<h2>6. Key decisions (full log in <code>docs/decisions.md</code>)</h2>
+<div class="tablewrap"><table>
+<tr><th>#</th><th>Decision</th><th>Rejected</th><th>Why</th><th>Conf.</th></tr>
+<tr><td>D1/D2</td><td>Wrap the <em>stream parser</em> (in place, 4 methods) + decorations</td><td>wrap Lezer (doesn’t exist); swap the language; decorations only</td><td>Decorations alone can’t make <code>{++# H++}</code> a heading or stop a hidden <code>**</code> opening bold</td><td><span class="pill hi">hi</span> in Obsidian</td></tr>
+<tr><td>D11</td><td>Hidden runs adopt the neighbouring token’s style (not at line start)</td><td>own <code>wdiff-hidden</code> nodes</td><td>Live Preview works per node; own nodes split spans</td><td><span class="pill med">med</span></td></tr>
+<tr><td>D3</td><td>Context-free lexer, first closer wins</td><td>Markdown-aware lexing; nesting</td><td>Circular with the parser; breaks suggest-mode round-trip</td><td><span class="pill hi">high</span></td></tr>
+<tr><td>D4</td><td>Segment algebra + post-hoc verification; refuse on violation</td><td>rule table; ChangeSet composition; reuse of prosemirror-changeset/kaicrit</td><td>No library handles base-inside-text</td><td><span class="pill hi">high</span></td></tr>
+<tr><td>D7</td><td>Reveal on touch, except typing inside an addition</td><td>always / never reveal</td><td>Typing a replacement would otherwise show markup constantly</td><td><span class="pill med">med</span> (UX)</td></tr>
+<tr><td>D9</td><td>MyST: small scanner + index, no compiler</td><td>mystmd, tree-sitter, Lezer</td><td>Only rendering needed; none plug into the stream-language editor</td><td><span class="pill hi">high</span></td></tr>
+<tr><td>D12</td><td>Rendered-HTML pass for Reading view / tables / callouts (wdiff)</td><td>editor decorations only</td><td>Those places don’t go through the editor</td><td><span class="pill med">med</span></td></tr>
+<tr><td>D15</td><td>Citation syntax/data split via a provider registry; frontmatter <code>bibliography:</code> as the native source</td><td>Zotero-specific code; full CSL engine</td><td>Not locked to one setup; any exporter works</td><td><span class="pill hi">high</span></td></tr>
+<tr><td>D17</td><td>Agent edits: one pure anchored-edit function; plugin applies to open notes (one transaction), MCP applies to files (lock + hash CAS + atomic rename); MCP asks the plugin first</td><td>mtime idle check; <code>obsidian://</code> URI; <code>Vault.process</code> as a third path; queueing until Obsidian returns; line-number diffs</td><td>Only the editor sees unsaved buffers and serialises with keystrokes; the file is the full document state; anchors fail loudly</td><td><span class="pill hi">hi</span> design · <span class="pill med">med</span> in Obsidian (unseen)</td></tr>
+<tr><td>D16</td><td>Figures/tables/math: captions and numbering follow Sphinx/myst-parser</td><td>boxed directives; own naming</td><td>“Looks like rendered MyST”</td><td><span class="pill med">med</span> (CSS)</td></tr>
+</table></div>
+
+<h2>7. Integration risks</h2>
+<div class="tablewrap"><table>
+<tr><th>Risk</th><th>If it breaks</th><th>Confidence</th></tr>
+<tr><td>Patching <code>token/blankLine/startState/copyState</code> in place</td><td>Markdown not “as if applied”; worst case parse exceptions → turn the setting off</td><td><span class="pill hi">high</span> — exercised in Obsidian</td></tr>
+<tr><td>HyperMD mode fed filtered lines</td><td>odd line classes near markup</td><td><span class="pill med">medium</span></td></tr>
+<tr><td>Forced re-parse by re-inserting char 0 (<code>userEvent:"set"</code>)</td><td>harmless identical save</td><td><span class="pill med">medium</span></td></tr>
+<tr><td>Obsidian input handlers (auto-pair, list continuation, IME) vs the suggest filter</td><td>an edit refused (Notice) or recorded oddly; base text still can’t be lost</td><td><span class="pill med">medium</span></td></tr>
+<tr><td>Our replace decorations overlapping Obsidian’s (code blocks, tables, math widgets)</td><td>layout glitches; CSS or decoration ranges to tune</td><td><span class="pill med">medium</span></td></tr>
+<tr><td><code>renderMath</code> needs MathJax loaded</td><td>plain code shown until loaded, then redrawn</td><td><span class="pill hi">high</span> (guarded)</td></tr>
+<tr><td>Plugin's local HTTP endpoint (loopback, token, tmp-dir file)</td><td>another local process with the same user could use it; on a shared /tmp a planted file is ignored unless owned by you</td><td><span class="pill med">medium</span> — by design, off-switch provided</td></tr>
+<tr><td>“Not open” = no loaded MarkdownView; background tabs Obsidian hasn't loaded count as closed</td><td>edited via the file; Obsidian loads the new text when the tab opens</td><td><span class="pill med">medium</span> — unseen in Obsidian</td></tr>
+<tr><td>Direct file write while Obsidian runs and the plugin API is off</td><td>Obsidian's own merge decides for an open note with unsaved typing</td><td><span class="pill med">medium</span> — documented limit</td></tr>
+<tr><td>Per-note target scan of the whole vault at startup and on modify</td><td>slow on huge vaults</td><td><span class="pill med">medium</span> — unmeasured</td></tr>
+<tr><td>Performance in very large notes (wdiff)</td><td>lag while typing in suggest mode</td><td><span class="pill med">medium</span></td></tr>
+</table></div>
+
+<h2>8. Verified vs inferred</h2>
+<div class="tablewrap"><table>
+<tr><th>Verified headlessly (Node + real CM6 under jsdom)</th><th>Seen in Obsidian (reported back, then fixed)</th><th>Built, not yet seen</th></tr>
+<tr><td>Lexer, edit algebra, guard incl. property tests · decorations, reveal, atomic ranges, transaction filters, undo/redo · stream-filter against a <em>mock</em> HyperMD-like mode · stacking two filters · built <code>main.js</code> loaded against a mocked <code>obsidian</code> module · MyST scanner, index/numbering, citation parser/formatter, BibTeX/CSL-JSON readers, decorations · agent edits: anchored edit incl. property test, editor adapter (one undo step, caret mapping, bypasses suggest filter), plugin HTTP server (token/Origin/limits), MCP routing against a fake plugin (absent, stale, not-open, applied, error, hung, garbage, foreign owner), direct-write races and locking, the built MCP bundle over stdio, and plugin↔MCP end to end over live CodeMirror editors</td>
+<td>wdiff hiding/reveal/suggest basics · code spans (node-splitting fix) · headings/lists (bullet text, indentation tint) · tables and callouts (now covered by the HTML pass) · MyST admonitions, nesting, targets · list padding, code-block title/caption, math-role crash (MathJax) · figure/table/equation layout and numbering, reference formats, figure width (an option-parsing bug)</td>
+<td>The agent API inside real Obsidian (which leaves count as “open”, split panes) · a real Claude Code session using the MCP · HTML pass in Reading view · citations with a bibliography · attribute syntax · the <code>{math}</code> directive and table caption restyle · the issue-report command · performance · mobile</td></tr></table></div>
+<p class="mut">Test inventory (230): wdiff core 33 · property 3 · parser-filter 16 · CM adapter 32 · reading pass 4 · built-plugin smoke 5 · agent edit 16 · agent API (adapter, handler, HTTP) 14 · MyST scanner 17 · MyST syntax (attrs, citations, bib, index) 13 · project index 4 · MyST CM/filter/composition + test-vault corpus 37 · MCP (vault 4, direct 10, routing 13, tools/stdio 5, plugin↔MCP 4) 36.</p>
+
+<h2>9. Review passes</h2>
+<ol>
+<li><strong>After “Check first”:</strong> architecture changed from a Lezer wrapper to a stream-parser wrapper.</li>
+<li><strong>After the first wdiff build:</strong> removed an unused parameter; fixed O(groups²) whole-line detection; moved the parser hook and log to <code>shared</code> once MyST needed them.</li>
+<li><strong>Fresh-eyes static review by a separate agent</strong> (12 findings): no invariant violations in the lexer, edit algebra or suggest mode. Fixed: disposal of stacked parser patches (wrappers go inert, originals never restored), caret/annotation handling for rewritten edits, IME composition passes through untouched, surrogate-safe redirected backspace, struck-through deletions protected when suggest is off, empty hidden runs, dead code. Accepted and documented: inner <code>lookAhead</code> sees raw lines, deleted line breaks don’t join lines, whole-document work per keystroke.</li>
+<li><strong>Obsidian testing:</strong> findings and fixes are listed in §8 and logged in <code>docs/decisions.md</code> (D11, D13–D16).</li>
+<li><strong>After the agent-edit layer — whole-repo review</strong> (architecture, DRY, correctness, tests; plugin behaviour unchanged). <em>Bugs fixed:</em> the MyST scanner threw on a malformed <code>%</code> in a <code>[](#label)</code> link, which would have broken the editor field; deleted/renamed notes lingered in MyST's cross-note target index; overlapping start/stop of the agent API could leak a server; the bibliography reloaded on every note edit (now debounced); a timed-out agent edit claimed “nothing was changed” (it may have been applied late). <em>Structure:</em> MyST's 250-line <code>build()</code> split into per-construct passes; <code>MystPlugin.onload</code> split into setup methods; one closer-lookahead (<code>closesWithin</code>) for lexer and stream filter; surrogate helpers, editor access, diagnostics and Node access moved to one place each instead of copies in both plugins; the ten MyST feature toggles listed once; stale comments corrected. <em>Tests added:</em> a corpus test that renders every MyST test-vault note with the cursor on every line, project-index, malformed link/BibTeX, and the whole agent stack. <em>Not changed:</em> wdiff re-lexes the whole document per keystroke (unmeasured; documented).</li>
+</ol>
+
+<h2>10. Sources</h2>
+<ul>
+<li>Obsidian 1.15.0 app bundle (read locally) · <a href="https://github.com/obsidianmd/obsidian-releases/releases">obsidianmd/obsidian-releases</a> · <a href="https://docs.obsidian.md/Plugins/Editor/Editor+extensions">editor extensions</a> · <a href="https://github.com/obsidianmd/obsidian-sample-plugin">sample plugin</a></li>
+<li><a href="https://codemirror.net/docs/ref/#language.StreamLanguage">CM6 StreamLanguage</a> · <a href="https://codemirror.net/docs/ref/#state.Transaction">Transaction / filters</a> · <a href="https://codemirror.net/docs/ref/#view.EditorView^atomicRanges">atomicRanges</a> · <a href="https://lezer.codemirror.net/docs/guide">Lezer guide</a></li>
+<li>MyST: <a href="https://myst-parser.readthedocs.io/en/latest/syntax/roles-and-directives.html">roles &amp; directives</a> and the other <code>syntax/*</code> pages · <a href="https://mystmd.org/guide/citations">mystmd citations</a> · <a href="https://mystmd.org/guide/syntax-overview">syntax overview</a> · myst-parser / mdit-py-plugins source (amsmath numbering rule) · <a href="https://community.obsidian.md/plugins/myst-reader">MyST Reader</a></li>
+<li>Agent-edit design: the follow-up discussion on routing (idle-check vs plugin endpoint vs URL) · <a href="https://github.com/modelcontextprotocol/typescript-sdk">MCP TypeScript SDK</a> (bundled into <code>wdiff-mcp</code>) · Claude Code permission-rule syntax cited from memory, to re-check.</li>
+<li>Design conversation PDF (provided) and, via it: kaicrit, Commentator, Inkling, prosemirror-changeset, Tiptap tracked changes — not re-read beyond the PDF’s summaries.</li>
+</ul>
+</main>
+</body>
+</html>

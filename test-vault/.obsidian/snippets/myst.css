@@ -1,0 +1,42 @@
+/* MyST documents (frontmatter `cssclasses: myst`): a slightly lighter page, same grain.
+   Builds on the Minimal theme + minimal_medium.css, which paint `.markdown-source-view` with
+   `background-image: var(--grain), var(--bg-grad)`. Those variables are resolved on <body>, so overriding
+   --base-l here is not enough: everything derived from it has to be re-declared in this scope. */
+
+/* (also on the leaf, so the view header — a sibling of the note, not inside .myst — can use it) */
+body.obsidian-app.theme-light :is(.myst, .workspace-leaf-content:has(.myst)) { --myst-base-l: 94%; }   /* minimal_medium: 90% */
+body.obsidian-app.theme-dark  :is(.myst, .workspace-leaf-content:has(.myst)) { --myst-base-l: 33%; }   /* minimal_medium: 28% */
+
+.myst {
+	--bg1: hsl(var(--base-h), var(--base-s), var(--myst-base-l));
+	--bg2: hsl(var(--base-h), var(--base-s), calc(var(--myst-base-l) - 3%));
+	--bg-grad: linear-gradient(
+		hsl(var(--base-h), var(--base-s), calc(var(--myst-base-l) - 3%)),
+		hsl(var(--base-h), var(--base-s), var(--myst-base-l))
+	);
+	--background-primary: var(--bg1);
+	--background-secondary: var(--bg2);
+
+	/* serif body text, as in longform.css */
+	--font-editor: "Baskerville";
+	--font-text: "Baskerville";
+}
+
+/* The inner shadow (minimal_medium: `.markdown-source-view { box-shadow: ... inset var(--bg1) }`) needs no rule here:
+   it is declared on the same element, so it picks up the lighter --bg1 above and keeps matching the gradient. */
+
+/* `--grain` is inherited unchanged, so these just re-apply what minimal_medium sets. */
+.markdown-source-view.myst,
+.markdown-preview-view.myst {
+	background-image: var(--grain), var(--bg-grad);
+	background-size: contain;
+}
+
+/* View header of a myst note: fades from the tab strip's color (top) to the page's lightened top color (bottom),
+   so the lighter page doesn't start with a hard edge. The header is outside .myst, hence :has() on the leaf. */
+.workspace-leaf-content:has(.myst) .view-header {
+	background: linear-gradient(
+		var(--tab-container-background, var(--background-secondary)),
+		hsl(var(--base-h), var(--base-s), calc(var(--myst-base-l) - 3%))
+	);
+}

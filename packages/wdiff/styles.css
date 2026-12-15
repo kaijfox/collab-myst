@@ -1,0 +1,24 @@
+/* Edit status uses channels Markdown styling leaves alone: background tint + underline. */
+.wdiff-add { background-color: rgba(var(--color-green-rgb, 8, 185, 78), 0.16); text-decoration: underline; text-decoration-color: rgba(var(--color-green-rgb, 8, 185, 78), 0.55); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+/* revealed deletion / inert strikethrough (deletions are never styled like live text) */
+.wdiff-del { background-color: rgba(var(--color-red-rgb, 233, 49, 71), 0.14); text-decoration: line-through; color: var(--text-muted); }
+.wdiff-del-inert { background-color: transparent; text-decoration-color: rgba(var(--color-red-rgb, 233, 49, 71), 0.6); }
+/* revealed delimiters */
+.wdiff-delim { color: var(--text-faint); font-family: var(--font-monospace); font-size: 0.85em; }
+.wdiff-status.mod-active { color: var(--text-accent); font-weight: var(--font-semibold); }
+/* comments: a note is a chip; the text a comment refers to is underlined dotted */
+.wdiff-note { background-color: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.2); color: var(--text-muted); font-family: var(--font-interface-theme, var(--font-interface)), var(--font-interface); font-size: 0.9em; border-radius: 3px; padding: 0 3px; }
+.wdiff-ref { background-color: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.14); border-bottom: 1px dotted rgba(var(--color-yellow-rgb, 224, 172, 0), 0.9); }
+/* the comment/reference group the caret is in (same id) */
+.wdiff-ref.wdiff-active { background-color: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.38); border-bottom-style: solid; }
+.wdiff-note.wdiff-active { background-color: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.45); color: var(--text-normal); }
+/* editor: the note background is a single block per note (noteBlockLayer), so the inline marks carry text style only */
+.cm-content .wdiff-note, .cm-content .wdiff-note.wdiff-active { background-color: transparent; padding: 0; border-radius: 0; }
+.wdiff-note-block { box-sizing: border-box; border-top: 1px solid transparent; border-bottom: 1px solid transparent; border-left: 1px solid rgba(var(--color-yellow-rgb, 224, 172, 0), 0.9); background-clip: padding-box; border-radius: 4px; background-color: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.2); }
+.wdiff-note-block.wdiff-active { background-color: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.45); }
+/* responses (`{> N! … <}`): an agent's answer in a thread; blue where notes are yellow */
+.wdiff-note.wdiff-resp { background-color: rgba(var(--color-blue-rgb, 8, 109, 221), 0.16); }
+.wdiff-note.wdiff-resp.wdiff-active { background-color: rgba(var(--color-blue-rgb, 8, 109, 221), 0.4); }
+.cm-content .wdiff-note.wdiff-resp, .cm-content .wdiff-note.wdiff-resp.wdiff-active { background-color: transparent; }
+.wdiff-note-block.wdiff-resp { border-left-color: rgba(var(--color-blue-rgb, 8, 109, 221), 0.9); background-color: rgba(var(--color-blue-rgb, 8, 109, 221), 0.16); }
+.wdiff-note-block.wdiff-resp.wdiff-active { background-color: rgba(var(--color-blue-rgb, 8, 109, 221), 0.4); }

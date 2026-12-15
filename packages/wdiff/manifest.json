@@ -1,0 +1,9 @@
+{
+  "id": "wdiff-markup",
+  "name": "wdiff markup",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Clean live preview for {++added++} / {--deleted--} change markup, with a suggest mode that records edits as changes.",
+  "author": "kaifox",
+  "isDesktopOnly": false
+}

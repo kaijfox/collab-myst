@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2020", "module": "ESNext", "moduleResolution": "Bundler",
+    "strict": true, "noEmit": true, "skipLibCheck": true, "esModuleInterop": true,
+    "lib": ["ES2022", "DOM"], "types": ["node"], "baseUrl": ".",
+    "paths": { "@shared/*": ["packages/shared/src/*"], "@wdiff-core/*": ["packages/wdiff/src/core/*"] }
+  },
+  "include": ["packages/*/src", "packages/*/test"]
+}

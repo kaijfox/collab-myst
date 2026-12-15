@@ -1,0 +1,9 @@
+{
+  "id": "myst-live-preview",
+  "name": "MyST live preview",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Live-preview rendering for MyST directives, roles, targets and labeled math.",
+  "author": "kaifox",
+  "isDesktopOnly": false
+}

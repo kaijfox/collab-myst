@@ -1,0 +1,8 @@
+node_modules
+main.js
+*.map
+scratch/
+.DS_Store
+test-vault/.obsidian/plugins/
+dist/
+test-vault/.obsidian/workspace.json

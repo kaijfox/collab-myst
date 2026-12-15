@@ -1,0 +1,57 @@
+/* Directives: boxes built from line decorations (one rule set, driven by classes the scanner emits). */
+.cm-line.myst-dir { border-left: 3px solid var(--myst-accent, var(--background-modifier-border)); background: var(--myst-bg, var(--background-secondary)); }
+/* Obsidian lays out list/quote lines with its own padding + hanging indent: leave those alone */
+.cm-line.myst-dir:not(.HyperMD-list-line):not(.HyperMD-quote) { padding-left: 0.75em !important; }
+.cm-line.myst-dir-first { border-top-left-radius: var(--radius-s); border-top-right-radius: var(--radius-s); padding-top: 0.15em; }
+.cm-line.myst-dir-last { border-bottom-left-radius: var(--radius-s); border-bottom-right-radius: var(--radius-s); }
+.cm-line.myst-dir-close:not(.myst-dir-first) { line-height: 0.6; font-size: 0.6em; }
+.myst-dir-title { font-weight: var(--font-semibold); color: var(--myst-accent, var(--text-normal)); }
+.myst-dir-option { color: var(--text-faint); font-size: 0.85em; font-family: var(--font-monospace); }
+.myst-src { color: var(--text-faint); font-family: var(--font-monospace); }
+/* the Markdown body of a directive must not look like a code block */
+.cm-line.myst-dir-md { font-family: inherit; }
+.myst-adm-note, .myst-adm-seealso, .myst-adm-admonition { --myst-accent: rgb(var(--color-blue-rgb, 8, 109, 221)); --myst-bg: rgba(var(--color-blue-rgb, 8, 109, 221), 0.07); }
+.myst-adm-tip, .myst-adm-hint { --myst-accent: rgb(var(--color-cyan-rgb, 0, 191, 188)); --myst-bg: rgba(var(--color-cyan-rgb, 0, 191, 188), 0.07); }
+.myst-adm-important, .myst-adm-attention { --myst-accent: rgb(var(--color-purple-rgb, 120, 82, 238)); --myst-bg: rgba(var(--color-purple-rgb, 120, 82, 238), 0.07); }
+.myst-adm-warning, .myst-adm-caution { --myst-accent: rgb(var(--color-orange-rgb, 236, 117, 0)); --myst-bg: rgba(var(--color-orange-rgb, 236, 117, 0), 0.08); }
+.myst-adm-danger, .myst-adm-error { --myst-accent: rgb(var(--color-red-rgb, 233, 49, 71)); --myst-bg: rgba(var(--color-red-rgb, 233, 49, 71), 0.07); }
+/* roles */
+.myst-role { }
+.myst-role-sub { vertical-align: sub; font-size: 0.8em; }
+.myst-role-sup { vertical-align: super; font-size: 0.8em; }
+.myst-role-kbd { font-family: var(--font-monospace); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: 0 0.3em; }
+.myst-role-ref, .myst-role-doc, .myst-role-numref, .myst-role-eq, .myst-role-cite, .myst-role-term { color: var(--link-color); }
+.myst-role-math { font-family: var(--font-monospace); color: var(--text-accent); }
+.myst-role-abbr { text-decoration: underline dotted; }
+.myst-target { color: var(--text-faint); font-size: 0.85em; }
+/* chain icon (lucide "link") before a label; a mask so it takes the text colour */
+.myst-dir-title .myst-anchor { margin-left: 0.6em; }
+.myst-anchor::before {
+  content: ""; display: inline-block; width: 1em; height: 1em; margin-right: 0.3em; vertical-align: -0.125em;
+  background-color: currentColor;
+  mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>') center / contain no-repeat;
+}
+.myst-eq-label { color: var(--text-muted); font-style: italic; }
+.myst-title-block { display: block; padding: 0.15em 0.75em; border-left: 3px solid var(--myst-accent, var(--background-modifier-border)); background: var(--myst-bg, var(--background-secondary)); border-top-left-radius: var(--radius-s); border-top-right-radius: var(--radius-s); }
+.cm-line.myst-opt-hidden { line-height: 0; font-size: 0; min-height: 0; padding-top: 0 !important; padding-bottom: 0 !important; }
+.myst-role-math-render { color: var(--text-accent); }
+.myst-comment { color: var(--text-faint); font-style: italic; }
+.myst-math-block { position: relative; text-align: center; padding: 0.4em 3.5em; color: var(--text-normal); }
+.myst-adm-versionadded, .myst-adm-versionchanged { --myst-accent: rgb(var(--color-green-rgb, 8, 185, 78)); --myst-bg: rgba(var(--color-green-rgb, 8, 185, 78), 0.07); }
+.myst-adm-deprecated { --myst-accent: rgb(var(--color-orange-rgb, 236, 117, 0)); --myst-bg: rgba(var(--color-orange-rgb, 236, 117, 0), 0.08); }
+.myst-adm-container { --myst-accent: var(--background-modifier-border); }
+.myst-role-numref, .myst-role-math-numref, .myst-role-download { color: var(--link-color); }
+.myst-xref { color: var(--link-color); cursor: pointer; }
+.myst-xref-missing { color: var(--text-error, var(--color-red)); text-decoration: underline wavy; }
+.myst-cite { color: var(--text-accent); }
+.myst-cite-missing { text-decoration: underline dotted; }
+.myst-attrs { color: var(--text-faint); font-family: var(--font-monospace); font-size: 0.8em; }
+.myst-eq-number { font-style: normal; }
+.myst-eq-tag { position: absolute; right: 0; top: 50%; transform: translateY(-50%); color: var(--text-muted); }
+.myst-caption { text-align: center; font-size: 0.92em; color: var(--text-muted); padding: 0.2em 0; }
+.myst-figure { display: block; width: 100%; text-align: center; padding: 0.3em 0; }
+.myst-figure-left { text-align: left; } .myst-figure-right { text-align: right; }
+.myst-figure img, .myst-figure canvas { max-width: 100%; }
+.myst-figure canvas { height: auto; background: transparent; }
+.cm-line.myst-figcap { text-align: center; font-size: 0.92em; color: var(--text-muted); }
+.myst-fig-label { font-weight: var(--font-semibold); color: var(--text-normal); }

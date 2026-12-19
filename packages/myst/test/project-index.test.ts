@@ -34,3 +34,13 @@ describe("ProjectIndex", () => {
     expect(ix.size).toBe(1);
   });
 });
+
+describe("ProjectIndex change reporting", () => {
+  it("reports a change only when what a reference would display changes", () => {
+    const ix = new ProjectIndex();
+    expect(ix.set("a.md", "plain text\n")).toBe(false);
+    expect(ix.set("a.md", "# Title\n")).toBe(true);
+    expect(ix.set("a.md", "intro\n\n# Title\n")).toBe(false); // only moved
+    expect(ix.set("a.md", "# Other\n")).toBe(true);
+  });
+});

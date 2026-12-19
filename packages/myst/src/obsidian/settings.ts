@@ -22,7 +22,7 @@ export class MystSettingTab extends PluginSettingTab {
     toggle("citations", "Citations", "Render @key, [@a; @b] and {cite} roles. Shows the citekey unless a bibliography is available (see below).");
     toggle("xrefs", "Cross-references", "Resolve {ref}, {numref}, {eq} and [](#label) to captions, numbers and headings. Cmd/Ctrl-click jumps to the target.");
     toggle("attrs", "Attributes", "Hide {.class #id} attribute syntax; classes become myst-attr-<class> for CSS snippets.");
-    toggle("figures", "Figures", "Show the image of {image} / {figure} directives above the block.");
+    toggle("figures", "Figures", "Show the image of {image} / {figure} directives above the block, and reload images (including ![]() and ![[]]) when their file changes.");
     new Setting(containerEl).setName("Bibliography files").setDesc("Vault paths of .bib or CSL-JSON files, comma-separated. Notes can also list files in their frontmatter `bibliography:` (MyST convention). Other plugins can register citation sources through the plugin API.")
       .addText((t) => t.setValue(this.plugin.settings.bibliography).onChange(async (v) => { this.plugin.settings.bibliography = v; await this.plugin.saveSettings(); this.plugin.reloadBibliography(); }));
     toggle("parserIntegration", "Render directive bodies as Markdown",

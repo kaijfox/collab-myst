@@ -22,6 +22,8 @@ export interface MystConfig extends MystFeatures {
   openTarget?: (label: string) => void;
   /** image path (as written in `{image}`/`{figure}`) → URL the webview can load, or null */
   resolveImage?: (path: string) => string | null;
+  /** changes whenever the file behind a figure path does (mtime): the URL alone can't tell, see `stable` in field.ts */
+  fileVersion?: (path: string) => number | undefined;
   /** draw page `page` (1-based) of a PDF figure onto a canvas sized for how it will be shown (transparent background); null if unreadable */
   renderPdf?: (path: string, page: number, fit: PdfFit) => Promise<HTMLCanvasElement | null>;
 }

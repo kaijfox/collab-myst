@@ -6,21 +6,28 @@
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { Notes } from "./notes";
-import { PluginClient } from "./plugin-client";
-import { resolveVaultRoot, ToolError } from "./vault";
+import { ToolError } from "@shared/note-path";
+import { NoteService, Notes, Outcome, Via } from "@shared/notes";
+import { PluginClient } from "@shared/plugin-client";
 
 type Result = { content: { type: "text"; text: string }[]; isError?: boolean };
-const text = (t: string): Result => ({ content: [{ type: "text", text: t }] });
 const fail = (e: unknown): Result => {
   if (!(e instanceof ToolError)) console.error("[wdiff-mcp]", e);
   return { content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }], isError: true };
 };
+const WHERE: Record<Via, string> = {
+  obsidian: "applied in the open Obsidian editor",
+  file: "written to the file",
+  held: "not confirmed: the notes computer is unreachable, so it is held on this computer and will be delivered when it is back",
+};
+/** A result's text, followed by any notices as separate blocks (so note text stays exactly anchorable). */
+const reply = (o: Outcome, ...blocks: string[]): Result =>
+  ({ content: [...blocks, ...(o.notices ?? [])].map((t) => ({ type: "text" as const, text: t })) });
 const guarded = <A>(fn: (a: A) => Promise<Result> | Result) => async (a: A): Promise<Result> => { try { return await fn(a); } catch (e) { return fail(e); } };
 
 const path = z.string().describe("Path of the .md note: vault-relative (e.g. \"projects/plan.md\") or absolute (may be outside the vault)");
 
-export function createServer(notes: Notes): McpServer {
+export function createServer(notes: NoteService, extraInstructions = ""): McpServer {
   const server = new McpServer({ name: "wdiff", version: "0.1.0" }, {
     instructions: "Tools: read_note(path, view?), edit_note(path, edits: [{old, new}]) — each `old` must match exactly once in the read_note text — and " +
       "create_note(path, content). edit_note records tracked suggestions by itself; there is no need to re-read with view=\"markup\" to check; use view=\"markup\" only in the rare case that edits are not working. " +
@@ -29,7 +36,7 @@ export function createServer(notes: Notes): McpServer {
       "but you may edit the text they refer to with edit_note as usual. To answer a comment, use respond(path, id, text): it writes a short " +
       "response into that comment's thread, literally (not as a suggestion). Respond only with what the document change cannot show — an answer, " +
       "or why you did not act — in a sentence; never narrate edits the user can already see. Existing responses appear as `responses` and you may " +
-      "rewrite or remove them (`replace`).",
+      "rewrite or remove them (`replace`)." + extraInstructions,
   });
 
   server.registerTool("read_note", {
@@ -38,9 +45,7 @@ export function createServer(notes: Notes): McpServer {
     inputSchema: { path, view: z.enum(["current", "markup"]).optional().describe("Leave unset. \"markup\" is only for debugging failing edits.") },
   }, guarded(async ({ path, view }) => {
     const r = await notes.read(path, view);
-    const res = text(r.text);
-    if (r.comments.length) res.content.push({ type: "text", text: JSON.stringify({ comments: r.comments }, null, 1) });
-    return res;
+    return reply(r, r.text, ...(r.comments.length ? [JSON.stringify({ comments: r.comments }, null, 1)] : []));
   }));
 
   server.registerTool("edit_note", {
@@ -51,7 +56,7 @@ export function createServer(notes: Notes): McpServer {
     inputSchema: { path, edits: z.array(z.object({ old: z.string(), new: z.string() })).min(1).describe("Applied in order; later anchors may use text earlier edits produced") },
   }, guarded(async ({ path, edits }) => {
     const r = await notes.edit(path, edits);
-    return text(`Recorded ${r.edits} edit${r.edits === 1 ? "" : "s"} in ${path} as suggestions (${r.via === "obsidian" ? "applied in the open Obsidian editor" : "written to the file"}).`);
+    return reply(r, `Recorded ${r.edits} edit${r.edits === 1 ? "" : "s"} in ${path} as suggestions (${WHERE[r.via]}).`);
   }));
 
   server.registerTool("respond", {
@@ -67,13 +72,16 @@ export function createServer(notes: Notes): McpServer {
     },
   }, guarded(async ({ path, id, text: body, replace }) => {
     const r = await notes.respond(path, { id, text: body, ...(replace !== undefined ? { replace } : {}) });
-    return text(`Response ${r.action} in thread "${id}" of ${path} (${r.via === "obsidian" ? "applied in the open Obsidian editor" : "written to the file"}).`);
+    return reply(r, `Response ${r.action} in thread "${id}" of ${path} (${WHERE[r.via]}).`);
   }));
 
   server.registerTool("create_note", {
     description: "Create a new note with the given content (plain text — a new file has no earlier version to track). Fails if the note exists.",
     inputSchema: { path, content: z.string() },
-  }, guarded(({ path, content }) => { notes.create(path, content); return text(`Created ${path}.`); }));
+  }, guarded(async ({ path, content }) => {
+    const r = await notes.create(path, content);
+    return reply(r, r.via === "held" ? `Creation of ${path} is ${WHERE.held}.` : `Created ${path}.`);
+  }));
 
   return server;
 }
@@ -81,5 +89,3 @@ export function createServer(notes: Notes): McpServer {
 export function notesFor(vaultRoot: string): Notes {
   return new Notes({ vaultRoot, plugin: new PluginClient(vaultRoot) });
 }
-
-export { resolveVaultRoot };

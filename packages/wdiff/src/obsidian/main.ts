@@ -12,6 +12,7 @@ import { isAbsoluteNotePath, normalizeNotePath } from "@shared/agent-protocol";
 import { nodeRequire } from "@shared/node";
 import { AgentServer, startAgentServer } from "./agent-server";
 import type { NoteBuffers } from "./agent-handler";
+import type { RemoteController } from "./remote/controller";
 
 export default class WdiffPlugin extends Plugin {
   settings: WdiffSettings = DEFAULT_SETTINGS;
@@ -20,6 +21,8 @@ export default class WdiffPlugin extends Plugin {
   private agentServer: AgentServer | null = null;
   private agentSync: Promise<void> = Promise.resolve();
   private unloaded = false;
+  /** network access for remote agents; null on mobile */
+  remote: RemoteController | null = null;
   hook = createParserHook({
     label: "wdiff", filter: wdiffLineFilter,
     enabled: () => this.settings.parserIntegration,
@@ -41,7 +44,7 @@ export default class WdiffPlugin extends Plugin {
       try { renderWdiff(el, { showDeletions: this.settings.showDeletions }); } catch (e) { console.warn("[wdiff] reading-view pass failed", e); }
     });
     this.addSettingTab(new WdiffSettingTab(this.app, this));
-    this.app.workspace.onLayoutReady(() => void this.syncAgentApi());
+    this.app.workspace.onLayoutReady(() => { void this.syncAgentApi(); void this.startRemote(); });
 
     this.status = this.addStatusBarItem();
     this.status.addClass("wdiff-status");
@@ -95,7 +98,7 @@ export default class WdiffPlugin extends Plugin {
     });
   }
 
-  onunload() { this.unloaded = true; this.hook.unhookAll(); this.stopAgentApi(); }
+  onunload() { this.unloaded = true; this.hook.unhookAll(); this.stopAgentApi(); this.remote?.stop(); }
 
   /** Editors currently holding a note (loaded MarkdownViews; deferred background tabs hold nothing yet). */
   private buffers: NoteBuffers = {
@@ -141,6 +144,22 @@ export default class WdiffPlugin extends Plugin {
     } catch (e) { console.warn("[wdiff] agent API could not start", e); }
   }
   private stopAgentApi() { this.agentServer?.close(); this.agentServer = null; }
+
+  private async startRemote() {
+    const req = nodeRequire();
+    const basePath = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.();
+    if (!req || !basePath) return;
+    try {
+      // loaded only here: it needs Node, which mobile doesn't have
+      const { RemoteController } = await import("./remote/controller");
+      if (this.unloaded) return;
+      this.remote = new RemoteController({ basePath, buffers: this.buffers, require: req, notify: (m) => new Notice(m) });
+      await this.remote.sync();
+    } catch (e) {
+      console.warn("[wdiff] network access unavailable", e);
+      new Notice(`wdiff: network access unavailable (${(e as Error).message})`);
+    }
+  }
 
   private report(n: number) { new Notice(n ? `wdiff: resolved ${n} change${n > 1 ? "s" : ""}` : "wdiff: no change here"); }
   private toggleSuggest() {

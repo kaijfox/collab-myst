@@ -4,7 +4,7 @@
  * onload / commands / the parser hook. Verifies the artifact is loadable and wired; it does NOT
  * verify behaviour inside real Obsidian.
  */
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
@@ -130,5 +130,39 @@ describe("built main.js", () => {
       expect(fs.existsSync(path.join(os.tmpdir(), ENDPOINT_DIR_NAME, endpointFileName(fs.realpathSync(vault))))).toBe(false);
       p.onunload();
     } finally { delete (window as any).require; }
+  });
+  it("serves the network API from the built bundle when enabled in the home-folder config", async () => {
+    const vault = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "wdiff-smoke-")));
+    fs.writeFileSync(path.join(vault, "n.md"), "a b");
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "wdiff-home-"));
+    const dir = path.join(home, ".config", "wdiff-markup", endpointFileName(vault).replace(/\.json$/, ""));
+    vi.stubEnv("XDG_CONFIG_HOME", ""); vi.stubEnv("XDG_STATE_HOME", "");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ enabled: true, host: "127.0.0.1", port: 0, key: "k" }));
+    const homedir = vi.spyOn(createRequire(import.meta.url)("node:os"), "homedir").mockReturnValue(home);
+    (window as any).require = createRequire(import.meta.url);
+    try {
+      const p = new Plug(mockApp(vault));
+      await p.onload();
+      await vi.waitFor(() => expect(p.remote?.port).toBeGreaterThan(0));
+      const res = await fetch(`http://127.0.0.1:${p.remote.port}/v1/remote/op`, {
+        method: "POST", headers: { authorization: "Bearer k" },
+        body: JSON.stringify({ id: "1", op: { kind: "edit", path: "n.md", edits: [{ old: "b", new: "c" }] } }),
+      });
+      expect(await res.json()).toMatchObject({ ok: true, markup: "a {--b--}{++c++}" });
+      p.onunload();
+      expect(p.remote.port).toBeNull();
+    } finally { homedir.mockRestore(); vi.unstubAllEnvs(); delete (window as any).require; }
+  });
+  it("loads where Node is unavailable (mobile): nothing requires a Node module at load", () => {
+    const code = fs.readFileSync(main, "utf8");
+    const m: any = new (Module as any)(main);
+    const load = (request: string) => {
+      if (request.startsWith("node:")) throw new Error(`Node module required at load: ${request}`);
+      return request === "obsidian" ? { Plugin, MarkdownView, Notice, PluginSettingTab, Setting, App: class {} }
+        : request === "@codemirror/state" ? cmState : request === "@codemirror/view" ? cmView : cmLanguage;
+    };
+    m.require = load;
+    expect(() => m._compile(code, main)).not.toThrow();
   });
 });

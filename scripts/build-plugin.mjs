@@ -19,7 +19,7 @@ export async function buildPlugin(dir, mode) {
   const ctx = await esbuild.context({
     entryPoints: [path.join(dir, "src/obsidian/main.ts")],
     bundle: true,
-    external: ["obsidian", "electron", "@codemirror/*", "@lezer/*"],
+    external: ["obsidian", "electron", "@codemirror/*", "@lezer/*", "node:*"],
     format: "cjs", target: "es2020", platform: "browser", logLevel: "info",
     sourcemap: dev ? "inline" : false, minify: false, treeShaking: true,
     alias: { "@shared": path.join(dir, "../shared/src"), "@wdiff-core": path.join(dir, "../wdiff/src/core") },

@@ -138,3 +138,14 @@ A comment thread is the comments sharing an id, in document order. A **response*
 - **Agent API.** Comments stay read-only and their syntax hidden. `read_note` lists `responses` per thread. New `respond(path, id, text, replace?)` (`POST /v1/respond`): adds after the thread's last note or response (own line if that note stands alone, otherwise inline; after the last reference when the thread has no notes); `replace: n` rewrites the nth response, with empty text removes it. Answering an id that no reference, note or response carries is an error and writes nothing.
 - **Orphans.** A response whose id matches no comment is legal markup (no document-wide linting). The agent can read, rewrite and remove existing ones, but cannot create one.
 - **Not done.** Suggestions carry no comment id (edit-to-comment linking stays by proximity); no response-aware accept/reject.
+
+## D19 — Agents on other computers
+Goal: the MCP runs elsewhere and keeps working while the notes computer is unreachable.
+- **The plugin is the network server** and runs the same router (`shared/notes.ts`) a local MCP does, so editor/file behaviour is identical. Confidence high. Rejected: a separate daemon (another thing to keep running; only gain is working while Obsidian is closed), MCP's HTTP transport (leaves nothing on the agent computer to work offline).
+- **Outside the vault** only files open in Obsidian are reachable: a local agent may touch any `.md`, a network key should not.
+- **Operations are held, not files** (revisits D17, which rejected queueing for the local case, where the file is always at hand). Anchored edits replayed later merge with what the user did meanwhile and fail loudly otherwise. One algorithm under a cross-process lock: deliver held, then send or hold.
+- **Unique op ids**, remembered by the server: a lost reply followed by a resend must not apply twice (`foo` → `foo bar` would).
+- **Verdict vs. no answer:** only an `{ok}`-shaped reply can fail a held change; anything else keeps it. A rejected key is surfaced, never held.
+- **Key and settings are per machine** (key in `~/.config/wdiff-markup/`, log and applied ids apart in `~/.local/state/wdiff-markup/`), not `data.json`, which syncs with the vault. HTTPS left out (encrypted network assumed; certificates to manage); no read-only mode.
+- **Copies only of notes edited from the agent computer**, refreshed by mtime+size. Keeps the rest of the vault off that machine, at the cost of offline access to anything else.
+- Known limits: nothing is delivered while no session runs; a delivery longer than 90 s can have its lock taken (ids still prevent double application); a crash between applying and recording an id could repeat that one change.

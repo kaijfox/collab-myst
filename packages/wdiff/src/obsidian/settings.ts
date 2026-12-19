@@ -1,5 +1,6 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type WdiffPlugin from "./main";
+import { displayRemoteSettings } from "./remote/settings";
 
 export interface WdiffSettings {
   showDeletions: "hidden" | "strikethrough";
@@ -31,5 +32,6 @@ export class WdiffSettingTab extends PluginSettingTab {
       .setDesc("Listens on 127.0.0.1 (random port, token in the OS temp folder) so the MCP server can record an AI agent's edits as suggestions in notes you have open, without racing your typing. If you turn this off while Obsidian is running, the MCP server cannot see your open notes and will write to files directly.")
       .addToggle((t) => t.setValue(this.plugin.settings.agentApi)
         .onChange(async (v) => { this.plugin.settings.agentApi = v; await this.plugin.saveSettings(); await this.plugin.syncAgentApi(); }));
+    if (this.plugin.remote) displayRemoteSettings(containerEl, this.plugin.remote, () => this.display());
   }
 }

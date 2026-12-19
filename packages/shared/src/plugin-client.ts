@@ -11,7 +11,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { AgentReply, API_VERSION, ENDPOINT_DIR_NAME, endpointFileName, EndpointInfo, ROUTES } from "@shared/agent-protocol";
+import { AgentReply, API_VERSION, ENDPOINT_DIR_NAME, endpointFileName, EndpointInfo, ROUTES } from "./agent-protocol";
 
 export type PluginCall =
   | { kind: "reply"; reply: AgentReply }

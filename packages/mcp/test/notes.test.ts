@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { Notes } from "../src/notes";
-import { PluginClient } from "../src/plugin-client";
+import { Notes } from "@shared/notes";
+import { PluginClient } from "@shared/plugin-client";
 import { fakePlugin, json, makeVault, tmp } from "./helpers";
 
 let closers: (() => Promise<void>)[] = [];
@@ -121,15 +121,15 @@ describe("routing", () => {
 });
 
 describe("create", () => {
-  it("creates a note and refuses to overwrite", () => {
+  it("creates a note and refuses to overwrite", async () => {
     const s = setup({ "old.md": "keep" });
-    s.notes.create("fresh/new.md", "# hi");
+    await s.notes.create("fresh/new.md", "# hi");
     expect(fs.readFileSync(s.file("fresh/new.md"), "utf8")).toBe("# hi");
-    expect(() => s.notes.create("old.md", "x")).toThrow(/already exists/);
+    await expect(s.notes.create("old.md", "x")).rejects.toThrow(/already exists/);
   });
   it("rejects paths outside the vault before contacting anything", async () => {
     const s = setup({});
     await expect(s.notes.edit("../x.md", [{ old: "a", new: "b" }])).rejects.toThrow(/escapes/);
-    expect(() => s.notes.create("../x.md", "x")).toThrow(/escapes/);
+    await expect(s.notes.create("../x.md", "x")).rejects.toThrow(/escapes/);
   });
 });

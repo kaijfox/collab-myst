@@ -1,22 +1,51 @@
 /**
- * The three note operations, routed:
+ * The note operations, routed:
  *   1. ask the plugin (it alone can see unsaved editor buffers)
  *        reply            -> done (applied through the editor as a transaction)
  *        not-open         -> use the file
  *        absent           -> Obsidian/plugin isn't running: use the file
  *        unresponsive     -> Obsidian may hold a dirty buffer: refuse, never write
- *   2. the file: the same pure core, written atomically (direct.ts)
+ *   2. the file: the same pure core, written atomically (note-files.ts)
+ *
+ * Used by the MCP for a vault on its own computer, and by the plugin's network server for remote agents.
  */
-import { AgentComment, AgentEdit, AgentRespond, ROUTES } from "@shared/agent-protocol";
-import { createFileNote, DirectOptions, editFileNote, readFileNote, respondFileNote } from "./direct";
-import { PluginClient } from "./plugin-client";
 import { sep } from "node:path";
-import { NoteRef, resolveNote, ToolError } from "./vault";
+import { AgentComment, AgentEdit, AgentRespond, ROUTES } from "./agent-protocol";
+import { createFileNote, DirectOptions, editFileNote, readFileNote, respondFileNote } from "./note-files";
+import { NoteRef, resolveNote, ToolError } from "./note-path";
+import type { PluginCall } from "./plugin-client";
 
-export interface NotesDeps { vaultRoot: string; plugin: PluginClient; direct?: DirectOptions }
-export type Via = "obsidian" | "file";
+/** How to reach the editors: over loopback (PluginClient) or directly inside the plugin. */
+export interface EditorHost {
+  call(route: typeof ROUTES.read | typeof ROUTES.edit | typeof ROUTES.respond, body: unknown, vault?: string): Promise<PluginCall>;
+  /** vault roots of other running plugin instances */
+  otherVaults(): string[];
+}
 
-export class Notes {
+/** Where an operation was carried out; "held" = the notes computer was unreachable and it is queued. */
+export type Via = "obsidian" | "file" | "held";
+/** `notices` are messages for the agent beyond the result itself. */
+export interface Outcome { via: Via; notices?: string[] }
+export type ReadOutcome = Outcome & { text: string; comments: AgentComment[] };
+export type EditOutcome = Outcome & { edits: number };
+export type RespondOutcome = Outcome & { action: "added" | "replaced" | "removed" };
+
+export interface NoteService {
+  read(path: string, view?: "current" | "markup"): Promise<ReadOutcome>;
+  edit(path: string, edits: AgentEdit[]): Promise<EditOutcome>;
+  respond(path: string, req: AgentRespond): Promise<RespondOutcome>;
+  create(path: string, content: string): Promise<Outcome>;
+}
+
+export interface NotesDeps {
+  vaultRoot: string;
+  plugin: EditorHost;
+  direct?: DirectOptions;
+  /** false: files outside the vault are reachable only while open in Obsidian (default true) */
+  outsideFiles?: boolean;
+}
+
+export class Notes implements NoteService {
   constructor(private d: NotesDeps) {}
 
   /**
@@ -34,7 +63,7 @@ export class Notes {
     return t;
   }
 
-  async read(path: string, view: "current" | "markup" = "current"): Promise<{ text: string; comments: AgentComment[]; via: Via }> {
+  async read(path: string, view: "current" | "markup" = "current"): Promise<ReadOutcome> {
     const note = resolveNote(this.d.vaultRoot, path);
     for (const t of this.targets(note)) {
       const r = await this.d.plugin.call(ROUTES.read, { path: t.path, view }, t.vault);
@@ -44,10 +73,10 @@ export class Notes {
         if (r.reply.status === "error") throw new ToolError(r.reply.error);
       }
     }
-    return { ...readFileNote(note.abs, view), via: "file" };
+    return { ...readFileNote(this.file(note), view), via: "file" };
   }
 
-  async edit(path: string, edits: AgentEdit[]): Promise<{ edits: number; via: Via }> {
+  async edit(path: string, edits: AgentEdit[]): Promise<EditOutcome> {
     const note = resolveNote(this.d.vaultRoot, path);
     for (const t of this.targets(note)) {
       const r = await this.d.plugin.call(ROUTES.edit, { path: t.path, edits }, t.vault);
@@ -57,10 +86,10 @@ export class Notes {
         if (r.reply.status === "error") throw new ToolError(`Edit ${(r.reply.index ?? 0) + 1} failed: ${r.reply.error}`);
       }
     }
-    return { edits: await editFileNote(note.abs, edits, this.d.direct), via: "file" };
+    return { edits: await editFileNote(this.file(note), edits, this.d.direct), via: "file" };
   }
 
-  async respond(path: string, req: AgentRespond): Promise<{ action: "added" | "replaced" | "removed"; via: Via }> {
+  async respond(path: string, req: AgentRespond): Promise<RespondOutcome> {
     const note = resolveNote(this.d.vaultRoot, path);
     for (const t of this.targets(note)) {
       const r = await this.d.plugin.call(ROUTES.respond, { path: t.path, ...req }, t.vault);
@@ -70,12 +99,21 @@ export class Notes {
         if (r.reply.status === "error") throw new ToolError(r.reply.error);
       }
     }
-    return { action: await respondFileNote(note.abs, req, this.d.direct), via: "file" };
+    return { action: await respondFileNote(this.file(note), req, this.d.direct), via: "file" };
   }
 
   /** New notes can't be open in an editor, so this never involves the plugin. */
-  create(path: string, content: string) {
-    createFileNote(resolveNote(this.d.vaultRoot, path).abs, content);
+  async create(path: string, content: string): Promise<Outcome> {
+    createFileNote(this.file(resolveNote(this.d.vaultRoot, path)), content);
+    return { via: "file" };
+  }
+
+  /** The path to use for direct file access, if this router is allowed it. */
+  private file(note: NoteRef): string {
+    if (note.rel === null && this.d.outsideFiles === false) {
+      throw new ToolError("That note is outside the vault and not open in Obsidian, so it can't be accessed remotely.");
+    }
+    return note.abs;
   }
 }
 

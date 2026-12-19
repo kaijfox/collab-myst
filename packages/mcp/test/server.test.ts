@@ -5,8 +5,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import fs from "node:fs";
 import path from "node:path";
 import { createServer } from "../src/server";
-import { Notes } from "../src/notes";
-import { PluginClient } from "../src/plugin-client";
+import { Notes } from "@shared/notes";
+import { PluginClient } from "@shared/plugin-client";
 import { makeVault, tmp } from "./helpers";
 
 const text = (r: any) => r.content[0].text as string;

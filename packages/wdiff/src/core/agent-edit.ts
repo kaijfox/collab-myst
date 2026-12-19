@@ -97,9 +97,7 @@ export function agentRead(markup: string): AgentRead {
     if (!e) { e = { ...(c.id ? { id: c.id } : {}), comments: [], responses: [], references: [] }; out.push(e); if (c.id) byId.set(c.id, e); }
     if (c.role === "ref") e.references.push(visibleSlice(markup, hidden, c.headerTo, c.bodyTo));
     else {
-      const mark = c.role === "resp" ? "!" : ".";
-      let body = markup.slice(c.headerTo, c.bodyTo).trim();
-      if (c.id && body.startsWith(c.id + mark)) body = body.slice(c.id.length + 1).trim();
+      const body = commentBody(markup, c);
       (c.role === "resp" ? e.responses : e.comments).push(body);
       if (!e.near && e.references.length === 0) {
         const before = visibleSlice(markup, hidden, 0, c.from).slice(-60).replace(/\s+/g, " ");
@@ -119,6 +117,18 @@ export function agentRead(markup: string): AgentRead {
 }
 
 export const readProjection = (markup: string): string => agentRead(markup).text;
+
+/** A note's or response's text, without its `id.` / `id!` label. */
+function commentBody(markup: string, c: CommentSpan): string {
+  const body = markup.slice(c.headerTo, c.bodyTo).trim();
+  const label = c.id ? c.id + (c.role === "resp" ? "!" : ".") : "";
+  return label && body.startsWith(label) ? body.slice(label.length).trim() : body;
+}
+
+/** The text of the nth (1-based) response of thread `id`, as `agentRead` reports it. */
+export function responseText(markup: string, id: string, n: number): string | undefined {
+  return agentRead(markup).comments.find((c) => c.id === id)?.responses?.[n - 1];
+}
 
 /** Occurrences of `needle` in `hay` (non-overlapping, counting stops at `cap`). */
 function occurrences(hay: string, needle: string, cap = 3): number[] {
@@ -244,6 +254,8 @@ export interface AgentRespond {
   text: string;
   /** 1-based: rewrite (or, with empty text, remove) the nth response of this thread instead of adding one */
   replace?: number;
+  /** with `replace`: refuse unless that response still reads this (guards a delayed replace) */
+  was?: string;
 }
 export type AgentRespondResult =
   | { ok: true; markup: string; change: Change; action: "added" | "replaced" | "removed" }
@@ -275,6 +287,7 @@ export function agentRespond(markup: string, req: AgentRespond): AgentRespondRes
     const n = req.replace;
     if (!Number.isInteger(n) || n < 1 || n > responses.length) return fail(`thread "${id}" has ${responses.length} response${responses.length === 1 ? "" : "s"}; \`replace\` must be 1–${responses.length || 0}`);
     const c = responses[n - 1];
+    if (req.was !== undefined && commentBody(markup, c) !== req.was) return fail(`response ${n} of thread "${id}" has changed since it was read`);
     if (text) { const change = { from: c.from, to: c.to, insert: element }; return { ok: true, markup: apply(markup, change), change, action: "replaced" }; }
     // remove: a response alone on its line takes the line with it, otherwise the space before it
     let from = c.from, to = c.to;

@@ -11,9 +11,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { agentEdit, AgentEdit, agentRead, agentRespond, AgentRespond } from "@wdiff-core/agent-edit";
-import type { AgentComment } from "@shared/agent-protocol";
-import { ENDPOINT_DIR_NAME } from "@shared/agent-protocol";
-import { ToolError } from "./vault";
+import type { AgentComment } from "./agent-protocol";
+import { ENDPOINT_DIR_NAME } from "./agent-protocol";
+import { ToolError } from "./note-path";
 
 const sha = (s: Buffer | string) => crypto.createHash("sha256").update(s).digest("hex");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -31,6 +31,13 @@ function lockPathFor(abs: string, dir?: string): string {
   return path.join(dir ?? path.join(os.tmpdir(), ENDPOINT_DIR_NAME, "locks"), sha(abs).slice(0, 32) + ".lock");
 }
 
+/** The process that took the lock is gone (killed mid-operation), so nobody will release it. */
+function abandoned(lock: string): boolean {
+  const pid = Number(fs.readFileSync(lock, "utf8"));
+  if (!pid) return false; // still being written
+  try { process.kill(pid, 0); return false; } catch (e: any) { return e.code === "ESRCH"; }
+}
+
 export async function withFileLock<T>(abs: string, fn: () => Promise<T> | T, o: DirectOptions = {}): Promise<T> {
   const lock = lockPathFor(abs, o.lockDir);
   fs.mkdirSync(path.dirname(lock), { recursive: true });
@@ -42,7 +49,9 @@ export async function withFileLock<T>(abs: string, fn: () => Promise<T> | T, o: 
       break;
     } catch (e: any) {
       if (e.code !== "EEXIST") throw e;
-      try { if (Date.now() - fs.statSync(lock).mtimeMs > (o.staleLockMs ?? 30_000)) { fs.unlinkSync(lock); continue; } } catch { continue; }
+      try {
+        if (abandoned(lock) || Date.now() - fs.statSync(lock).mtimeMs > (o.staleLockMs ?? 30_000)) { fs.unlinkSync(lock); continue; }
+      } catch { continue; }
       if (Date.now() > deadline) throw new ToolError("Another agent is editing this note right now (lock timeout). Try again.");
       await sleep(delay);
     }

@@ -5,7 +5,7 @@
  */
 import type { EditorView } from "@codemirror/view";
 import { editEditor, readEditor, respondEditor } from "../cm/agent";
-import { AgentReply, EditRequest, normalizeNotePath, ReadRequest, RespondRequest } from "@shared/agent-protocol";
+import { AgentReply, EditRequest, normalizeNotePath, ReadRequest, RespondRequest, ROUTES } from "@shared/agent-protocol";
 
 export interface NoteBuffers {
   /** the editor holding this vault-relative note, or null when it is not open in one */
@@ -41,4 +41,9 @@ export function handleRespond(buffers: NoteBuffers, req: Partial<RespondRequest>
   if (!view) return { status: "not-open" };
   const r = respondEditor(view, { id: req.id, text: req.text, replace: req.replace });
   return r.ok ? { status: "responded", action: r.action } : { status: "error", error: r.error };
+}
+
+export function handleAgent(buffers: NoteBuffers, route: typeof ROUTES.read | typeof ROUTES.edit | typeof ROUTES.respond, body: object): AgentReply {
+  const handle = route === ROUTES.read ? handleRead : route === ROUTES.edit ? handleEdit : handleRespond;
+  return handle(buffers, body);
 }

@@ -11,8 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { wdiffExtension, defaultConfig } from "../../wdiff/src/cm";
 import { startAgentServer, AgentServer } from "../../wdiff/src/obsidian/agent-server";
-import { Notes } from "../src/notes";
-import { PluginClient } from "../src/plugin-client";
+import { Notes } from "@shared/notes";
+import { PluginClient } from "@shared/plugin-client";
 import { makeVault, tmp } from "./helpers";
 
 const nodeReq = createRequire(import.meta.url);

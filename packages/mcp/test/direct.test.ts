@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { createFileNote, editFileNote, readFileNote, withFileLock } from "../src/direct";
+import { spawnSync } from "node:child_process";
+import { createFileNote, editFileNote, readFileNote, withFileLock } from "@shared/note-files";
 import { tmp } from "./helpers";
 
 const note = (body: string) => { const d = tmp(); const f = path.join(d, "n.md"); fs.writeFileSync(f, body); return { d, f, lockDir: path.join(d, "locks") }; };
@@ -68,6 +69,16 @@ describe("withFileLock", () => {
     fs.writeFileSync(lockFile, "999999");
     fs.utimesSync(lockFile, 1, 1);
     expect(await withFileLock(f, () => "ok", { lockDir })).toBe("ok");
+  });
+});
+
+describe("abandoned lock", () => {
+  it("is taken over at once when its owner process has died", async () => {
+    const d = tmp(), f = path.join(d, "n.md"), lockDir = path.join(d, "locks");
+    let lockFile = "";
+    await withFileLock(f, () => { lockFile = path.join(lockDir, fs.readdirSync(lockDir)[0]); }, { lockDir });
+    fs.writeFileSync(lockFile, String(spawnSync(process.execPath, ["-e", ""]).pid));
+    expect(await withFileLock(f, () => "ok", { lockDir, lockTimeoutMs: 100 })).toBe("ok");
   });
 });
 

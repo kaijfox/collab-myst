@@ -22,7 +22,7 @@ npm run build -w packages/myst
 node esbuild.config.mjs dev   # (from a plugin dir) watch + reinstall on change
 ```
 
-Build output is copied to `<vault>/.obsidian/plugins/<id>/` for each vault on this computer. List them in `vaults.local.json` at the repo root (gitignored), e.g. `["test-vault", "~/Documents/notes"]`; `[]` skips installing (a computer without Obsidian). Without the file only `test-vault/` is used, and listed folders that aren't vaults are skipped with a warning. `NO_INSTALL=1` skips installing for one build. `main.js` is gitignored but the smoke test needs it, so build before `npm test` on a fresh clone.
+Build output is copied to `<vault>/.obsidian/plugins/<id>/` for each vault on this computer. List them in `~/.config/wdiff-markup/vaults.json`, e.g. `["test-vault", "~/Documents/notes"]`; `[]` skips installing (a computer without Obsidian). Without the file only `test-vault/` is used, and listed folders that aren't vaults are skipped with a warning. `NO_INSTALL=1` skips installing for one build. `main.js` is gitignored but the smoke test needs it, so build before `npm test` on a fresh clone.
 
 ## Read before changing things
 

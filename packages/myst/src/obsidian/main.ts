@@ -11,10 +11,12 @@ import { mystLineFilter } from "../cm/parser-filter";
 import { CitationRegistry, CitationProvider } from "../core/citation-registry";
 import { ProjectIndex } from "../core/project-index";
 import { PdfFigures } from "./pdf";
+import { isImage, retargetImages, retargetWidgetImages } from "./image-refresh";
 import { BibFilesProvider } from "./bib-provider";
 import { DEFAULT_SETTINGS, MystSettings, MystSettingTab } from "./settings";
 
 const BIB_RELOAD_DEBOUNCE_MS = 500;
+const REFRESH_DEBOUNCE_MS = 200;
 
 export default class MystPlugin extends Plugin {
   settings: MystSettings = DEFAULT_SETTINGS;
@@ -32,6 +34,7 @@ export default class MystPlugin extends Plugin {
   };
   private bib!: BibFilesProvider;
   private bibTimer: number | undefined;
+  private refreshTimer: number | undefined;
   /** targets of every other note of the project (cheap per-file scan, kept current by vault events) */
   private project = new ProjectIndex();
 
@@ -41,8 +44,10 @@ export default class MystPlugin extends Plugin {
     this.setupMath();
     this.setupCitations();
     this.setupProjectIndex();
+    this.setupFigureWatch();
     const file = (path: string) => this.app.metadataCache.getFirstLinkpathDest(path.replace(/^\.\//, ""), this.app.workspace.getActiveFile()?.path ?? "");
     this.config.resolveImage = (path) => { const f = file(path); return f ? this.app.vault.getResourcePath(f) : null; };
+    this.config.fileVersion = (path) => file(path)?.stat.mtime;
     const pdfs = new PdfFigures(this.app, file);
     this.config.renderPdf = (path, page, fit) => pdfs.render(path, page, fit);
     this.registerEditorExtension([mystExtension(this.config), this.hook.extension]);
@@ -57,7 +62,7 @@ export default class MystPlugin extends Plugin {
     });
   }
 
-  onunload() { window.clearTimeout(this.bibTimer); this.hook.unhookAll(); }
+  onunload() { window.clearTimeout(this.bibTimer); window.clearTimeout(this.refreshTimer); this.hook.unhookAll(); }
 
   /** `renderMath` throws until MathJax is loaded; never let a render failure take the editor down. */
   private setupMath() {
@@ -75,14 +80,19 @@ export default class MystPlugin extends Plugin {
     this.citations.register(this.bib);
     this.citations.onChange(() => this.refreshAll());
     this.config.citationLookup = this.citations.lookup;
-    this.registerEvent(this.app.vault.on("modify", (f) => { if (f instanceof TFile && (this.bib.isBibFile(f.path) || f.extension === "bib")) this.reloadBibliographySoon(); }));
+    const v = this.app.vault;
+    const changed = (path: string) => { if (this.bib.isBibFile(path) || /\.(bib|json)$/i.test(path)) this.reloadBibliographySoon(); };
+    this.registerEvent(v.on("modify", (f) => changed(f.path)));
+    this.registerEvent(v.on("create", (f) => changed(f.path)));
+    this.registerEvent(v.on("delete", (f) => changed(f.path)));
+    this.registerEvent(v.on("rename", (f, from) => { changed(from); changed(f.path); }));
     this.registerEvent(this.app.metadataCache.on("changed", (f) => { if (f.extension === "md") this.reloadBibliographySoon(); })); // frontmatter may name a bibliography
   }
 
   private setupProjectIndex() {
     const index = async (f: TFile) => {
       if (f.extension !== "md") return;
-      try { this.project.set(f.path, await this.app.vault.cachedRead(f)); } catch { /* unreadable file: skip */ }
+      try { if (this.project.set(f.path, await this.app.vault.cachedRead(f))) this.refreshSoon(); } catch { /* unreadable file: skip */ }
     };
     this.config.projectTarget = this.project.lookup;
     this.config.openTarget = (label) => {
@@ -99,6 +109,22 @@ export default class MystPlugin extends Plugin {
     this.registerEvent(v.on("create", (f) => { if (f instanceof TFile) void index(f); }));
     this.registerEvent(v.on("delete", (f) => { this.project.remove(f.path); this.refreshAll(); }));
     this.registerEvent(v.on("rename", (f, from) => { this.project.rename(from, f.path); this.refreshAll(); }));
+  }
+
+  /** Redraw figures when their file is rewritten or first appears (delete and rename already refresh, above). */
+  private setupFigureWatch() {
+    const changed = (f: unknown) => { if (f instanceof TFile && f.extension !== "md") this.refreshSoon(); };
+    this.registerEvent(this.app.vault.on("modify", changed));
+    this.registerEvent(this.app.vault.on("create", changed));
+    this.registerEvent(this.app.vault.on("modify", (f) => { if (f instanceof TFile && isImage(f.extension)) this.refreshImages(f); }));
+  }
+
+  /** Images Obsidian draws itself (see image-refresh.ts). */
+  private refreshImages(file: TFile) {
+    if (!this.settings.figures) return;
+    const url = this.app.vault.getResourcePath(file);
+    this.app.workspace.iterateAllLeaves((leaf) => retargetImages(leaf.view.containerEl, url));
+    eachEditor(this.app, (cm) => retargetWidgetImages(cm, url));
   }
 
   private reportIssue(cm: EditorView) {
@@ -133,7 +159,7 @@ export default class MystPlugin extends Plugin {
 
   /** The config without its function-valued members (not serialisable). */
   private configForDump() {
-    return { ...this.config, citationLookup: undefined, projectTarget: undefined, openTarget: undefined, resolveImage: undefined, renderPdf: undefined, renderMath: undefined };
+    return { ...this.config, citationLookup: undefined, projectTarget: undefined, openTarget: undefined, resolveImage: undefined, fileVersion: undefined, renderPdf: undefined, renderMath: undefined };
   }
 
   /** Re-read bibliography files, coalescing bursts (every note edit fires `changed`). */
@@ -143,6 +169,10 @@ export default class MystPlugin extends Plugin {
   }
   reloadBibliography() { void this.bib.reload(); }
 
+  private refreshSoon() {
+    window.clearTimeout(this.refreshTimer);
+    this.refreshTimer = window.setTimeout(() => this.refreshAll(), REFRESH_DEBOUNCE_MS);
+  }
   private refreshAll() { eachEditor(this.app, (cm) => cm.dispatch({ effects: refresh.of(null) })); }
 
   private syncConfig() {

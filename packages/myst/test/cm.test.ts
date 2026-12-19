@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { EditorState, EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { StreamLanguage } from "@codemirror/language";
-import { mystExtension, defaultConfig, mystField, MystConfig } from "../src/cm";
+import { mystExtension, defaultConfig, mystField, refresh, MystConfig } from "../src/cm";
 import { mystLineFilter } from "../src/cm/parser-filter";
 import { installFilter } from "@shared/stream-filter";
 import { wdiffLineFilter } from "../../wdiff/src/cm/parser-filter";
@@ -298,5 +298,22 @@ describe("PDF figures", () => {
     const d = "```{figure} a.png\nC.\n```";
     const v = make(d, d.length, { resolveImage: () => "app://a.png", renderPdf: async () => null });
     expect((widgets(v)[0].toDOM(v) as HTMLElement).querySelector("img")).toBeTruthy();
+  });
+});
+
+describe("figures follow their file", () => {
+  it("redraws an image or PDF figure only when the file's version changes", () => {
+    for (const arg of ["a.png", "a.pdf"]) {
+      let version = 1;
+      const doc = "```{figure} " + arg + "\nC.\n```";
+      const v = make(doc, doc.length, { resolveImage: (p) => "app://" + p, renderPdf: async () => null, fileVersion: () => version });
+      const widget = () => { for (const it = v.state.field(mystField).deco.iter(); it.value; it.next()) { const w = (it.value.spec as any).widget; if (w?.src) return w; } };
+      const before = widget();
+      v.dispatch({ effects: refresh.of(null) });
+      expect(widget().eq(before)).toBe(true);
+      version = 2;
+      v.dispatch({ effects: refresh.of(null) });
+      expect(widget().eq(before)).toBe(false);
+    }
   });
 });

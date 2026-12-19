@@ -7,13 +7,19 @@ import { scan } from "./scan";
 
 export type ProjectTarget = TargetEntry & { file: string };
 
+/** The parts of a target a reference displays (not `pos`, which moves with every edit above it). */
+const shown = (m?: Map<string, ProjectTarget>) => JSON.stringify([...(m?.values() ?? [])].map((t) => [t.label, t.kind, t.title, t.number]));
+
 export class ProjectIndex {
   private byFile = new Map<string, Map<string, ProjectTarget>>();
 
-  set(file: string, text: string) {
+  /** Returns whether what other notes can see of this file's targets changed. */
+  set(file: string, text: string): boolean {
     const m = new Map<string, ProjectTarget>();
     for (const [label, t] of buildIndex(scan(text), text).targets) m.set(label, { ...t, file });
+    const before = shown(this.byFile.get(file));
     this.byFile.set(file, m);
+    return shown(m) !== before;
   }
   remove(file: string) { this.byFile.delete(file); }
   rename(from: string, to: string) {

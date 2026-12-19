@@ -61,9 +61,9 @@ const stable = (src: string) => src.replace(/\?[^?]*$/, "");
 
 class ImgWidget extends WidgetType {
   /** `src` identifies the figure for eq(); `pdf` (when set) draws it instead of an <img> */
-  constructor(readonly src: string, readonly width: string, readonly height: string, readonly scale: number, readonly align: string,
+  constructor(readonly src: string, readonly width: string, readonly height: string, readonly scale: number, readonly align: string, readonly version: number,
     readonly pdf?: (fit: PdfFit) => Promise<HTMLCanvasElement | null>) { super(); }
-  eq(o: ImgWidget) { return stable(o.src) === stable(this.src) && o.width === this.width && o.height === this.height && o.scale === this.scale && o.align === this.align; }
+  eq(o: ImgWidget) { return stable(o.src) === stable(this.src) && o.width === this.width && o.height === this.height && o.scale === this.scale && o.align === this.align && o.version === this.version; }
   toDOM(view?: EditorView) {
     const d = document.createElement("div"); d.className = `myst-figure myst-figure-${this.align || "center"}`;
     if (this.pdf) { this.pdfInto(d, this.pdf, view); return d; }
@@ -238,7 +238,7 @@ function figureDirective(c: Ctx, d: Directive) {
     const pdfRef = c.cfg.renderPdf ? parsePdfRef(arg) : null;
     const render = c.cfg.renderPdf;
     const src = pdfRef ? arg : c.cfg.resolveImage?.(arg);
-    if (src) img = new ImgWidget(src, d.opts.width ?? "", d.opts.height ?? "", isNaN(scale) ? 0 : scale, d.opts.align ?? "", pdfRef && render ? (fit: PdfFit) => render(pdfRef.path, pdfRef.page, fit) : undefined);
+    if (src) img = new ImgWidget(src, d.opts.width ?? "", d.opts.height ?? "", isNaN(scale) ? 0 : scale, d.opts.align ?? "", c.cfg.fileVersion?.(pdfRef ? pdfRef.path : arg) ?? 0, pdfRef && render ? (fit: PdfFit) => render(pdfRef.path, pdfRef.page, fit) : undefined);
   }
   if (inside) {
     if (img) c.out.push(Decoration.widget({ widget: img, side: -1, block: true }).range(o.from));
